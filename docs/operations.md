@@ -1,0 +1,240 @@
+# Hosting and operations
+
+Observed on **2026-12-02** through the signed-in AWS console, source inspection,
+and browser checks. Status observations are historical; recheck before acting.
+No deployments, IAM changes, or DNS changes were made during this investigation.
+
+## Infrastructure inventory
+
+| Component | Configuration |
+| --- | --- |
+| AWS account | `915136666174` (personal account) |
+| Main region | `eu-west-1`, Europe (Ireland) |
+| Frontend | AWS Amplify Hosting, app `flashcards`, ID `d3fyugfo19ojnj`, branch `main` |
+| Git source | `alex-1244/flashcards`, `main` |
+| Live frontend | `https://main.d3fyugfo19ojnj.amplifyapp.com` |
+| Configured custom domain | `https://app.flashcardmate.net` |
+| API | Lambda `flashcads-lambda-api` (spelling is intentional) |
+| API deployment | ZIP; observed .NET 6, 256 MB memory, 30-second timeout, 512 MB temporary storage |
+| API endpoint | `https://hp7nr7ovbmqe42ognx7wbnjncu0hzkba.lambda-url.eu-west-1.on.aws` |
+| API integration | `AddAWSLambdaHosting(LambdaEventSource.HttpApi)`; frontend calls the Function URL directly |
+| Flashcard data | JsonBin, via backend `JsonBinConnector` |
+| CRM | `KeyCrmConnector`; browser supplies credentials to backend login endpoint |
+| Report delivery | Gmail SMTP (`smtp.gmail.com:587`, TLS), via `ReportEmailService` |
+
+Console entry points:
+
+- [Amplify app](https://eu-west-1.console.aws.amazon.com/amplify/apps/d3fyugfo19ojnj/overview?region=eu-west-1)
+- [Amplify deployments](https://eu-west-1.console.aws.amazon.com/amplify/apps/d3fyugfo19ojnj/branches/main/deployments?region=eu-west-1)
+- [Lambda](https://eu-west-1.console.aws.amazon.com/lambda/home?region=eu-west-1#/functions/flashcads-lambda-api)
+- [Payments](https://us-east-1.console.aws.amazon.com/costmanagement/home?region=us-east-1#/paymentsoverview/payments-due)
+
+Other resources found (do not confuse with the flashcards frontend):
+
+- Amplify app `ngd-saler`, ID `d305re8ud7cjvi`, branch `main`:
+  `https://main.d305re8ud7cjvi.amplifyapp.com`. This is a separate counter-style
+  sales helper, not the CRM login route in this repository.
+- S3 deployment bucket
+  `amplify-amplify0643f8d788084-staging-153317-deployment`, Ireland, created
+  2023-03-24. Its `amplify-meta.json` identifies **ngd-saler**, not flashcards.
+- Four Ireland Lambda functions named
+  `amplify-login-{create-auth-challenge,define-auth-challenge,verify-auth-challenge,custom-message}-c80244a4`.
+  Their observed runtime was Node.js 16. Their relationship to the current CRM
+  flow was not established; the React login code calls the API directly.
+- CloudFront's distribution list and Route 53's hosted-zone list showed no
+  entries. This does not establish the custom domain's external DNS provider or
+  the absence of Amplify-managed delivery infrastructure.
+
+## Frontend routes
+
+All paths below are relative to `https://main.d3fyugfo19ojnj.amplifyapp.com`.
+The source of truth is `frontend/src/main.tsx`.
+
+| Path | Purpose |
+| --- | --- |
+| `/` | Flashcard deck list (it is not an intentionally empty page) |
+| `/:binId` | Individual flashcard deck |
+| `/ngd/login` | CRM username/password form |
+| `/ngd/partners` | CRM partner list |
+| `/ngd/partners/:id` | Partner products, sales totals, date selection, reports |
+
+Known example: `/650195ebd972192679c2d749/` is “words for vision”. It displayed
+“notice”, its definition, and NEXT during verification. The login page loaded;
+no CRM credentials were entered and no authenticated CRM flow was tested.
+
+Login posts to `/keycrm/token`, caches the returned token, and navigates to
+`/ngd/partners`. An existing cached token skips the login form. Subsequent CRM
+requests use the custom `Authentication` header. Report dates use `dd-MM-yyyy`.
+`POST /keycrm/report` sends an email; do not invoke it casually.
+
+## Local configuration
+
+Use .NET user secrets or environment variables for private configuration. The
+project already has a `UserSecretsId`; do not reinitialize it unnecessarily.
+From the repo root, for example:
+
+```bash
+dotnet user-secrets set 'JsonBin:ApiKey' '<secret>' --project backend/Flashcards
+```
+
+Configuration keys used by the code:
+
+- `JsonBin:ApiKey`, `JsonBin:BaseUrl`, `JsonBin:FlashcardsCollectionId`.
+- `KeyCrm:BaseUrl`, `KeyCrm:Username`, `KeyCrm:Password`.
+- `Email:Username`, `Email:Password`.
+
+Environment-variable equivalents use `__`, such as `JsonBin__ApiKey`.
+Do not paste real values into chat or commit them. User secrets are local only;
+they are not automatically deployed to Lambda. Preserve production configuration
+through the existing approved secret/configuration mechanism; the live secret
+storage mechanism was not inspected.
+
+## Frontend deployment
+
+1. Use Node 22 (`frontend/.nvmrc`), then run `npm ci` and `npm run build`
+   in `frontend/`. The output is `frontend/dist/`.
+2. The root `amplify.yml` is the versioned build specification. It overrides the
+   old console spec, selects Node 22 with nvm, installs from the lockfile, and
+   publishes `frontend/dist/`. It builds only the frontend, not the Lambda API.
+3. Amplify Hosting / Build settings must use **Amazon Linux 2023**. This setting
+   was changed from Amazon Linux 2 during the repair on 2026-12-02. Instance type
+   and timeout were preserved. A deployment is needed for the image to take effect.
+4. Once deployment is authorized, push/merge to the connected `main` branch if
+   automatic builds are enabled (confirmed Enabled on 2026-12-02), or use the
+   existing branch redeploy action.
+   Monitor both build and deploy phases.
+5. Verify `/`, a deck deep link, and `/ngd/login` directly after deployment.
+   Deep links require SPA fallback routing to `index.html`; preserve existing
+   Amplify rewrites. Check the browser network panel for API failures.
+
+Do not redeploy merely to fix a DNS or billing problem. Confirm a successful
+deployment before claiming that changes on `main` are live.
+
+## Backend deployment (.NET 10)
+
+The project now targets `net10.0`; root `global.json` selects a .NET 10 SDK.
+Docker SDK/runtime images use 10.0, and the Lambda defaults specify `dotnet10`,
+`eu-west-1`, `flashcads-lambda-api`, handler `Flashcards`, 256 MB, and 30 seconds.
+The Lambda hosting package is 2.2.1. An unnecessary explicit caching package was
+removed; the shared ASP.NET runtime supplies it.
+
+AWS supports the [managed .NET 10 runtime](https://aws.amazon.com/blogs/compute/net-10-runtime-now-available-in-aws-lambda/).
+The deployed API is a **ZIP**, not a container. Historical ECR commands in the
+old README were not the observed deployment path. The last observed live Lambda
+runs .NET 6; compiling/pushing this change does not upgrade that live function.
+
+Build and package without deploying:
+
+```bash
+dotnet build backend/Flashcards.sln -c Release
+dotnet tool install --global Amazon.Lambda.Tools
+cd backend/Flashcards
+dotnet lambda package --configuration Release --output-package /tmp/flashcards.zip
+```
+
+If the tool is already installed, inspect/update it as needed. Packaging was
+verified using SDK 10.0.404 and Amazon.Lambda.Tools 7.0.0. The resulting archive
+contains a framework-dependent net10.0 build for linux-x64.
+
+When backend deployment is authorized, first verify the AWS identity, save a
+rollback artifact/configuration, and preserve the existing role and secrets.
+Then, from `backend/Flashcards`:
+
+```bash
+dotnet lambda deploy-function flashcads-lambda-api --region eu-west-1 --profile personal
+```
+
+The defaults now align with .NET 10, but this changes the live runtime and code.
+Do not enable a new Function URL or broaden IAM permissions incidentally.
+Rollback must restore both the previous artifact and its matching runtime.
+
+After deployment, inspect Lambda update status and CloudWatch logs, then check
+`GET /frontpage`, a known deck GET, and the browser routes. Validate CRM login
+only with user-provided authorization and credentials. Do not log tokens or
+send email reports as an automatic deployment check.
+
+## Incident findings and next-time checklist
+
+### Billing suspension (2026-12-02)
+
+The owner found the account suspended for two missed payments and paid them.
+Both $1.10 payments showed Completed, both invoices Paid, and the outstanding
+balance was $0.00. A suspension banner remained during the investigation.
+No reactivation button was present on Payments. Some Amplify regional listings
+reported “Your account is inactive or suspended” and showed an onboarding page
+instead of apps. Do not interpret this as proof that resources were deleted.
+Later the Ireland app list became visible; full account reactivation was not
+separately confirmed.
+
+[AWS reactivation guidance](https://repost.aws/knowledge-center/reactivate-suspended-account)
+says credit-card payments normally reactivate services automatically within
+minutes, potentially up to 24 hours. If still suspended after that, contact AWS
+Support. Check the billing-contact email for additional requirements. Avoid
+paying again when the balance is already zero.
+
+### Custom domain and deployment status
+
+- `app.flashcardmate.net` failed with `ERR_NAME_NOT_RESOLVED`.
+- The Amplify default domain returned HTTP 200, title “AT Flashcards”; the deck
+  list, example deck, and CRM login form rendered.
+- Amplify deployment **28**, started 2025-05-03, failed in the build phase and
+  its deploy phase was cancelled. Its commit message matches current HEAD,
+  `e0f4a08` (“updated packages\\dotnet to latest version”).
+- Deployment **27**, 2024-04-29, was marked Deployed. Deployment 28 logs
+  were subsequently inspected; see the repair findings below.
+- Do not assume the old custom domain works just because it is displayed in
+  Amplify. Diagnose DNS separately and use the default hostname for access.
+
+### Lambda URL permissions warning
+
+The Lambda console showed auth type NONE and warned that permissions required
+for public access (`lambda:InvokeFunction` and `lambda:InvokeFunctionUrl`) were
+missing. Function URL CORS was disabled, while `Program.cs` configures CORS in
+the application. Flashcard data nevertheless loaded in the browser. Treat this
+as a warning requiring verification, not proof of the current outage or a reason
+to automatically grant access to everyone.
+
+### Investigation order
+
+1. Check Payments, suspension notices, and the billing-contact email.
+2. Use Ireland (`eu-west-1`); open the known Amplify app directly by ID if its
+   app listing fails. Do not start by searching unrelated regions again.
+3. Try the default frontend hostname and the exact desired deep route.
+4. If only the custom hostname fails, check DNS/domain registration and Amplify
+   domain status. Its DNS provider and registration status are still unknown.
+5. Inspect Amplify deployment logs and compare live deployment with Git HEAD.
+6. For API failures, inspect browser requests, Lambda status, resource policy,
+   and CloudWatch logs before changing runtime, CORS, or IAM.
+7. For CRM-only failures, inspect token expiry and upstream connectivity without
+   revealing passwords/tokens. Distinguish SMTP report errors from CRM reads.
+
+## Browser access used during this session
+
+The investigation ran from Codex CLI on Omarchy Linux with Playwright and a
+visible, separate Chromium profile. The owner entered AWS credentials and MFA
+directly in that window. No browser MCP configuration was installed.
+Temporary tooling/profile lived under `/tmp/aws-browser-investigation`; it is
+not durable project infrastructure and must not be committed or copied into
+the repo. Start a new authorized browser session if it is gone. The machine's
+initial restricted session could not launch the desktop browser; browser access
+worked after session permissions changed. Do not assume the same tool/permission
+setup is available in every future session.
+
+## Frontend build repair (2026-12-02)
+
+Deployment 28 logs confirmed Node **16.19.0**, npm 8.19.3, engine warnings for
+Vite 6.3.4 / Rollup 4 / esbuild 0.25, then:
+`TypeError: crypto$2.getRandomValues is not a function` in Vite's `resolveConfig`.
+This was a Node/build-image mismatch, not a TypeScript error or a .NET failure.
+
+The saved console spec ran `cd frontend`, `npm ci`, `npm run build`, published
+`frontend/dist`, and cached `frontend/node_modules`. The build image was Amazon
+Linux 2. The repair versions the spec in `amplify.yml`, selects Node 22, caches
+npm downloads instead of installed dependencies, and changes the console build
+image to Amazon Linux 2023. `frontend/package.json` also declares Node 22.
+
+Local validation: frontend production build passed under Node 22.23.5; backend
+Release build and Lambda packaging passed under .NET SDK 10.0.404. Existing
+nullable/unreachable-code and dependency advisory warnings remain; neither CRM
+credentials nor report delivery were exercised. Deployment results are recorded
+below once verified.

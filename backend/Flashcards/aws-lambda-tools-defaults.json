@@ -6,11 +6,11 @@
     "All the command line options for the Lambda command can be specified in this file."
   ],
   "profile": "personal",
-  "region": "",
+  "region": "eu-west-1",
   "configuration": "Release",
-  "function-runtime": "dotnet6",
+  "function-runtime": "dotnet10",
   "function-memory-size": 256,
   "function-timeout": 30,
   "function-handler": "Flashcards",
-  "function-url-enable": true
+  "function-name": "flashcads-lambda-api"
 }
