@@ -15,7 +15,7 @@ No deployments, IAM changes, or DNS changes were made during this investigation.
 | Live frontend | `https://main.d3fyugfo19ojnj.amplifyapp.com` |
 | Configured custom domain | `https://app.flashcardmate.net` |
 | API | Lambda `flashcads-lambda-api` (spelling is intentional) |
-| API deployment | ZIP; observed .NET 6, 256 MB memory, 30-second timeout, 512 MB temporary storage |
+| API deployment | ZIP; .NET 10 after 2026-12-02 upgrade, 256 MB memory, 30-second timeout, 512 MB temporary storage |
 | API endpoint | `https://hp7nr7ovbmqe42ognx7wbnjncu0hzkba.lambda-url.eu-west-1.on.aws` |
 | API integration | `AddAWSLambdaHosting(LambdaEventSource.HttpApi)`; frontend calls the Function URL directly |
 | Flashcard data | JsonBin, via backend `JsonBinConnector` |
@@ -120,8 +120,8 @@ removed; the shared ASP.NET runtime supplies it.
 
 AWS supports the [managed .NET 10 runtime](https://aws.amazon.com/blogs/compute/net-10-runtime-now-available-in-aws-lambda/).
 The deployed API is a **ZIP**, not a container. Historical ECR commands in the
-old README were not the observed deployment path. The last observed live Lambda
-runs .NET 6; compiling/pushing this change does not upgrade that live function.
+old README were not the observed deployment path. The live Lambda was upgraded to .NET 10 on 2026-12-02 (see deployment record
+below). Compiling/pushing future changes does not deploy the backend.
 
 Build and package without deploying:
 
@@ -265,3 +265,41 @@ credentials nor report delivery were exercised. Deployment results are recorded 
 
 Documentation-only follow-up commits may use `[skip-cd]` to avoid an unnecessary
 Amplify deployment; do not use it for changes that must ship to the frontend.
+
+## Backend deployment record (2026-12-02)
+
+The owner explicitly authorized deploying the backend after the frontend repair.
+The existing `flashcads-lambda-api` in Ireland was updated through the signed-in
+AWS console because no local AWS CLI/profile credentials were configured.
+
+- Saved the previous code ZIP and SAM configuration under the private temporary
+  browser work directory for rollback; do not commit them (configuration may
+  contain secrets). These temporary files are not a durable backup.
+- Uploaded the locally verified `/tmp/flashcards-net10.zip`, built from the
+  .NET 10 source change in `9bf5dc6`.
+- Set the managed runtime to **.NET 10 (dotnet10)**; AWS reported successful
+  function update. Kept handler `Flashcards`, x86_64 architecture, the existing
+  role, environment/configuration, and Function URL. No IAM or CORS changes.
+- Uploaded code SHA256 (hex):
+  `cad8f7e633defbe23997aaf7c3d2546133c3d706cb7755c8c95106551f50393f`.
+  The console's base64 code hash matched the uploaded package.
+- `GET /frontpage`: HTTP 200, JSON array with six decks.
+- `GET /650195ebd972192679c2d749`: HTTP 200, JSON array with 16 cards.
+- A cache-busted frontend deck page rendered a definition and NEXT against the
+  upgraded API. CRM credentials and email report delivery were not exercised.
+
+For console deployments, use Code / Update / Update from a .zip file and
+Code / Runtime settings / Edit. Verify the selected runtime and saved runtime
+in the console rather than assuming a dropdown click changed it. Code and runtime
+are separate updates; complete both promptly, then check function status and the
+read-only health endpoints above. Preserve a rollback artifact and configuration
+before starting. For repeatable future deployment, configure authorized local
+AWS access and use the Lambda Tools command documented above.
+
+CloudWatch verification: the new stream
+`2026/12/02/[$LATEST]d569616125794ac3975d7258403b5acf` recorded
+`INIT_START Runtime Version: dotnet:10.mainline.v117`, followed by three completed
+REPORT entries for the verification requests. No ERROR, exception, timeout, or
+runtime-exit marker was found in the inspected stream. Observed memory use was
+128–130 MB out of 256 MB. First-request duration was about 4.7 seconds; subsequent
+requests were about 621 ms and 257 ms.

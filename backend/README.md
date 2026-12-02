@@ -4,8 +4,9 @@ ASP.NET Core on .NET 10, deployed as a ZIP to AWS Lambda
 `flashcads-lambda-api` in `eu-west-1`.
 
 See [the operations runbook](../docs/operations.md) for local configuration,
-packaging, deployment, production URLs, and troubleshooting. The last observed
-live function still uses .NET 6; upgrading the source does not deploy it.
+packaging, deployment, production URLs, and troubleshooting. The live
+function was upgraded to .NET 10 on 2026-12-02. Future source changes still
+require a separate backend deployment.
 
 From the repository root:
 

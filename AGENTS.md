@@ -70,8 +70,8 @@ production report emails as a smoke test.
   current automatic build setting before pushing.
 - Do not copy CRM passwords, API keys, tokens, SMTP passwords, cookies, browser
   profiles, or AWS credentials into documentation, commits, or tool output.
-- The project and deployment defaults target .NET 10. The last observed live
-  Lambda still runs .NET 6; a source push does not deploy the backend.
+- The project and deployment defaults target .NET 10. The live Lambda was
+  upgraded to .NET 10 on 2026-12-02; a source push does not deploy the backend.
 - `amplify.yml` builds only the frontend with Node 22. The Amplify build image
   must be Amazon Linux 2023; Amazon Linux 2 is too old for Node 22.
 - Production may run an older commit than `main`; check the Amplify deployment
@@ -80,3 +80,89 @@ production report emails as a smoke test.
   one-day client expiration. Never dump localStorage while diagnosing login.
 - Some nominally HTTP read routes retrieve CRM tokens. Use harmless deck/index
   endpoints for unauthenticated health checks, not `/keycrm/token`.
+
+## Deploying the frontend
+
+Pushing `main` to GitHub automatically builds and deploys the frontend through
+Amplify app `d3fyugfo19ojnj` in `eu-west-1` (auto-build Enabled). This **does not
+deploy the API**. Root `amplify.yml` selects Node 22, runs npm in `frontend/`, and
+publishes `frontend/dist/`. Amplify's build image must be Amazon Linux 2023.
+
+Before pushing frontend changes:
+
+```bash
+cd frontend
+npm ci
+npm run build
+```
+
+Use Node 22 (`.nvmrc`). After pushing, monitor the existing Amplify `main`
+deployment until Deployed, then verify the deck index, a deck deep link, and
+`/ngd/login` against the new bundle. Deployment 29 successfully shipped the
+Node/build-image repair on 2026-12-02. Documentation-only commits can include
+`[skip-cd]` to avoid an unnecessary frontend deployment.
+
+## Deploying the backend
+
+The live function `flashcads-lambda-api` in `eu-west-1` now runs **dotnet10**,
+handler `Flashcards`, architecture `x86_64`. It is a framework-dependent ZIP
+application, not an ECR/container deployment. Source changes need a separate
+Lambda deployment, regardless of GitHub/Amplify status.
+
+Prerequisites: .NET 10 SDK, Amazon.Lambda.Tools, and authorized AWS access to
+account `915136666174`. The historical CLI profile name is `personal`; confirm
+it exists and resolves to the intended account before using it. The deployment
+in this session used the signed-in browser because no local CLI credentials
+were configured. Do not extract browser credentials to configure CLI access.
+
+From the repository root:
+
+```bash
+dotnet build backend/Flashcards.sln -c Release
+dotnet tool install --global Amazon.Lambda.Tools
+cd backend/Flashcards
+dotnet lambda package --configuration Release --output-package /tmp/flashcards.zip
+```
+
+If the tool is already installed, use the existing installation or update it as
+needed. Packaging is local and does not deploy. Before a live update, preserve
+the current code ZIP and configuration for rollback and verify the target AWS
+identity. Keep the execution role, configuration/secrets, Function URL, memory,
+timeout, and architecture unless the task explicitly requires changing them.
+
+When deployment is authorized, from `backend/Flashcards`:
+
+```bash
+dotnet lambda deploy-function flashcads-lambda-api --region eu-west-1 --profile personal
+```
+
+The checked-in defaults select `dotnet10` and Ireland. An alternative is the
+AWS console: Lambda / existing function / Code / Update / Update from a .zip
+file. Upload the verified ZIP; verify Runtime settings show .NET 10, handler
+`Flashcards`, and x86_64. Code and runtime settings are separate console updates.
+Do not create a replacement function, endpoint, IAM policy, or Amplify backend.
+
+Wait for AWS to report successful update, compare the code hash to the uploaded
+ZIP, inspect recent CloudWatch logs, and verify these harmless GET endpoints:
+
+- API `/frontpage`: HTTP 200 and a nonempty deck array (six at deployment).
+- API `/650195ebd972192679c2d749`: HTTP 200 and a card array (16 at deployment).
+- Frontend example deck: renders a definition and NEXT.
+
+The 2026-12-02 .NET 10 deployment passed these checks. Do not submit CRM login
+credentials or send report emails without authorization. Never use
+`GET /keycrm/token` as a health probe. Rollback requires restoring a matched
+code artifact and runtime plus any configuration changed during deployment.
+Keep backup files private and outside Git; temporary `/tmp` backups are not
+permanent recovery storage.
+
+## Known production follow-ups
+
+- `app.flashcardmate.net` failed DNS resolution; use the Amplify default domain.
+- Deep links currently render the SPA with HTTP 404; a proper Amplify SPA 200
+  rewrite is a separate follow-up. No redirect rules were changed here.
+- Existing dependency security advisories remain in frontend and backend.
+- The Lambda console previously warned about public Function URL permissions,
+  but live GET checks passed; verify before making any IAM changes.
+- For the full incident timeline, console links, package hash, and deployment
+  record, consult `docs/operations.md`.
