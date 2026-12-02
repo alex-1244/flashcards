@@ -236,5 +236,32 @@ image to Amazon Linux 2023. `frontend/package.json` also declares Node 22.
 Local validation: frontend production build passed under Node 22.23.5; backend
 Release build and Lambda packaging passed under .NET SDK 10.0.404. Existing
 nullable/unreachable-code and dependency advisory warnings remain; neither CRM
-credentials nor report delivery were exercised. Deployment results are recorded
-below once verified.
+credentials nor report delivery were exercised. Deployment results are recorded below.
+
+### Verified deployment result
+
+- Commit `9bf5dc6` was pushed to `main`; auto-build was confirmed Enabled in
+  App settings / Branch settings.
+- Amplify deployment **29** finished **Deployed** on 2026-12-02 (2 minutes
+  45 seconds overall; build 1 minute 32 seconds). Cloud build logs confirmed
+  Node 22.23.5 and npm 10.9.9. The original Vite error is resolved.
+- Cache-busted browser checks confirmed the new `index-DoKMxq1R.js` bundle,
+  HTTP 200 at `/`, the six deck links, a working example flashcard with NEXT,
+  and the CRM login form. No CRM login was submitted.
+- Existing deep-link fallback serves the rendered app with HTTP **404** on
+  `/ngd/login/` and the example deck path. This is separate from the repaired
+  build. Inspect Amplify Rewrites and redirects and replace the relevant
+  error fallback with an appropriate SPA **200 rewrite** in a follow-up;
+  preserve real static assets and any other redirects. No redirect rules were
+  changed in this repair.
+- Custom-domain DNS and Lambda URL permissions were not changed. The live
+  Lambda runtime was not upgraded; .NET 10 source/build/package are ready for
+  a separate authorized backend deployment.
+- Backend startup and `/swagger/v1/swagger.json` were verified locally under
+  .NET 10 without calling upstream data/CRM endpoints.
+- Dependency advisories remain (frontend audit: 15, including one critical;
+  backend restore also reports existing advisories). Plan dependency updates
+  separately and revalidate CRM/report behavior.
+
+Documentation-only follow-up commits may use `[skip-cd]` to avoid an unnecessary
+Amplify deployment; do not use it for changes that must ship to the frontend.
