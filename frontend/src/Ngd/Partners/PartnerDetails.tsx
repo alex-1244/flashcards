@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import apiConfig from "../../apiConfig";
 import axios from "axios";
 import TokenCache from "../TokenCache";
+import { crmErrorMessage } from "../apiError";
 import { redirect, useParams, useSearchParams } from "react-router-dom";
 import "./Partners.css";
 import moment from "moment";
@@ -19,26 +20,44 @@ const PartnerDetails: React.FC<any> = () => {
     amount: 0,
   });
   const [buttonDisabled, setButtonDisabled] = useState<boolean>(false);
-  const [dateFrom, setDateFrom] = useState<string>(getParams.get("dateFrom") || "");
-  const [dateTo, setDateTo] = useState<string>(getParams.get("dateTo") || "");
+  const [dateFrom, setDateFrom] = useState<string>(getParams.get("dateFrom") || moment().format(standardFormat));
+  const [dateTo, setDateTo] = useState<string>(getParams.get("dateTo") || moment().format(standardFormat));
   const [partnerEmail, setPartnerEmail] = useState<string>(
     TokenCache.getEmail(+id!) ?? ""
   );
 
   let email: React.RefObject<HTMLInputElement> = React.createRef();
 
-  useEffect(() => {
-    loadSales(dateFrom, dateTo);
-  }, []);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
 
-  async function loadSales(dateFrom: string, dateTo: string) {
-    const data = await fetchSales(dateFrom, dateTo);
-    setSales(data.products);
-    setPartnerName(data.partnerName);
-    setTotal(calculateToals(data.products));
-    //setDateFrom(data.startDate.substring(0, 10));
-    //setDateTo(data.endDate.substring(0, 10));
-  }
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    setSales([]);
+    const load = async () => {
+      try {
+        if (!dateFrom || !dateTo || dateFrom > dateTo) {
+          setError("Оберіть коректний період.");
+          return;
+        }
+        const data = await fetchSales(dateFrom, dateTo, controller.signal);
+        if (!controller.signal.aborted) {
+          setSales(data.products);
+          setPartnerName(data.partnerName);
+          setTotal(calculateToals(data.products));
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setError(crmErrorMessage(error));
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    load();
+    return () => controller.abort();
+  }, [id, dateFrom, dateTo, reload]);
 
   function calculateToals(products: any[]) {
     let total_buy = 0;
@@ -61,10 +80,11 @@ const PartnerDetails: React.FC<any> = () => {
     };
   }
 
-  async function fetchSales(dateFrom: string, dateTo: string): Promise<any> {
+  async function fetchSales(dateFrom: string, dateTo: string, signal: AbortSignal): Promise<any> {
     var partners = await axios.get(
       `${apiConfig.baseUrl}/keycrm/products?category=${id}&startDate=${toBackendFormat(dateFrom)}&endDate=${toBackendFormat(dateTo)}`,
       {
+        signal,
         headers: {
           Authentication: TokenCache.getToken(),
         },
@@ -109,14 +129,14 @@ const PartnerDetails: React.FC<any> = () => {
     }).then((response) => {
       // create file link in browser's memory
       const href = URL.createObjectURL(response.data);
-  
+
       // create "a" HTML element with href to file & click
       const link = document.createElement('a');
       link.href = href;
       link.setAttribute('download', `${partnerName}.csv`); //or any other extension
       document.body.appendChild(link);
       link.click();
-  
+
       // clean up "a" element & remove ObjectURL
       document.body.removeChild(link);
       URL.revokeObjectURL(href);
@@ -128,7 +148,7 @@ const PartnerDetails: React.FC<any> = () => {
     setDateFrom(date);
     getParams.set("dateFrom", date);
     setParams(getParams);
-    await loadSales(date, dateTo);
+
   };
 
   const changeDateTo = async (e: any) => {
@@ -136,7 +156,7 @@ const PartnerDetails: React.FC<any> = () => {
     setDateTo(date);
     getParams.set("dateTo", date);
     setParams(getParams);
-    await loadSales(dateFrom, date);
+
   };
 
   return (
@@ -148,7 +168,14 @@ const PartnerDetails: React.FC<any> = () => {
         <input aria-label="Кінець періоду" value={dateTo} onChange={changeDateTo} type="date" />
       </div>
       <br/>
-      <div>
+      {loading && <p role="status">Завантаження звіту…</p>}
+      {error && <div role="alert">
+        <p>{error}</p>
+        <button onClick={() => setReload(value => value + 1)}>Спробувати ще раз</button>
+        <a href="/ngd/login">Увійти в CRM</a>
+      </div>}
+      {!loading && !error && <div>
+        {sales.length === 0 && <p>За вибраний період продажів немає.</p>}
         <table className="sales-table">
           <thead>
             <tr>
@@ -198,7 +225,7 @@ const PartnerDetails: React.FC<any> = () => {
             Скачати звіт
           </button>
         </div>
-      </div>
+      </div>}
     </>
   );
 };

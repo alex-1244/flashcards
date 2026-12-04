@@ -52,6 +52,7 @@ const setEmail = (partnerId: number, email: string) => {
 };
 
 export default {
+  clearToken: () => localStorage.removeItem(TOKEN_CACHE),
   getToken,
   setToken,
   getEmail,

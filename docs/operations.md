@@ -366,3 +366,29 @@ semantics, and frontend loading/error states. Compare a repaired report with
 CRM for the same dates, category, sources, and grouping before deployment.
 This investigation did not establish the exact date KeyCRM retired the route;
 the reported November cutoff should not be treated as a verified migration date.
+
+## CRM analytics repair (2026-12-04)
+
+Authentication was verified: `GET /auth/profile` with the main CRM bearer
+returns `analytics_jwt`. A fresh value was successfully used for analytics
+requests. The connector now obtains this value for each report, rather than
+persisting a copied browser credential. It uses the verified ordered-at date
+range/category/timezone contract, fetches all `limit`/`offset` pages, parses
+numeric strings with invariant decimal handling, and keeps the existing helper
+response shape. The login-wide token cache was removed, and partner caches are
+isolated per hashed CRM token. CRM partner responses no longer use shared HTTP
+response caching.
+
+The frontend now distinguishes loading, valid empty results, and request errors.
+It hides report totals/actions on failure, clears expired sessions on 401, and
+provides sign-in/retry links. Changing dates cancels stale requests. API errors
+are sanitized (401 expired/missing session, 403 denied, 400 invalid date range,
+502 upstream/contract failure); upstream exception bodies/tokens are not returned.
+
+Regression suite: `dotnet test backend/Flashcards.sln -c Release`. Tests cover
+profile-to-analytics authentication, pagination beyond 100 products, category and
+date query semantics, invariant numeric strings/fractional quantity, pending vs
+empty/malformed analytics results, and partner-cache isolation. Local checks
+matched the CRM November report for a real category, and a simulated upstream
+failure displayed an error with no zero-total table. No CRM records or email
+reports were modified/sent. Live deployment/verification follows below.

@@ -1,5 +1,8 @@
-﻿using System.Collections.Concurrent;
+﻿using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Flashcards.Configuration;
+using Flurl;
 using Flurl.Http;
 using Flurl.Http.Configuration;
 using Microsoft.Extensions.Caching.Memory;
@@ -27,10 +30,9 @@ public class KeyCrmConnector
 
     public async Task<string> GetToken(string? username = null, string? password = null)
     {
-        if (_cache.TryGetValue("keycrm_token", out var cachedToken))
-        {
-            return (string)cachedToken!;
-        }
+        if (string.IsNullOrWhiteSpace(username ?? _crmConfig.Username) ||
+            string.IsNullOrWhiteSpace(password ?? _crmConfig.Password))
+            throw new KeyCrmAuthenticationException();
 
         try
         {
@@ -46,26 +48,24 @@ public class KeyCrmConnector
 
             var token = await result.GetJsonAsync<KeyCrmLoginResponse>();
 
-            _cache.Set("keycrm_token", token.access_token, TimeSpan.FromMinutes(5));
-            _cache.Set("keycrm_refresh_token", token.refresh_token, TimeSpan.FromMinutes(5));
-
             return token.access_token;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "error while getting KeyCrm token");
+            _logger.LogWarning("KeyCRM request failed ({Type})", ex.GetType().Name);
             throw;
         }
     }
 
     public async Task<List<Partner>> GetPartners(string? token)
     {
-        if (_cache.TryGetValue("keycrm_partners", out var partnersCached))
+        token = string.IsNullOrWhiteSpace(token) ? await GetToken() : token;
+        var cacheKey = "keycrm_partners:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+        if (_cache.TryGetValue(cacheKey, out var partnersCached))
         {
             return (List<Partner>)partnersCached!;
         }
 
-        token ??= await GetToken();
 
         try
         {
@@ -78,65 +78,71 @@ public class KeyCrmConnector
 
             var partners = await result.GetJsonAsync<List<Partner>>();
 
-            _cache.Set("keycrm_partners", partners, TimeSpan.FromMinutes(5));
+            _cache.Set(cacheKey, partners, TimeSpan.FromMinutes(5));
 
             return partners;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "error while getting KeyCrm token");
+            _logger.LogWarning("KeyCRM request failed ({Type})", ex.GetType().Name);
             throw;
         }
     }
 
     public async Task<List<Product>> GetProducts(ProductsRequest request)
     {
-        try
+        if (request.CategoryId <= 0 || request.From.Date > request.To.Date)
+            throw new ArgumentException("Select a valid category and date range.");
+
+        var crmToken = string.IsNullOrWhiteSpace(request.Token) ? await GetToken() : request.Token;
+        // Analytics has its own short-lived credential, minted by the CRM profile API.
+        // Never persist it or substitute the main CRM bearer token.
+        var profileText = await _flurlClient.Request("/auth/profile")
+            .WithOAuthBearerToken(crmToken).GetStringAsync();
+        using var profile = JsonDocument.Parse(profileText);
+        if (!profile.RootElement.TryGetProperty("analytics_jwt", out var jwt) ||
+            string.IsNullOrWhiteSpace(jwt.GetString()))
+            throw new KeyCrmUpstreamException("KeyCRM did not provide analytics access.");
+
+        var products = new List<Product>();
+        const int pageSize = 100;
+        for (var offset = 0; ; offset += pageSize)
         {
-            var productsEndpoint = "/statistics/catalog/products";
-
-            var token = request.Token ?? await GetToken();
-            var result = await _flurlClient
-                .Request(productsEndpoint)
-                .SetQueryParam("per_page", 100)
-                .SetQueryParam("page", 1)
-                .SetQueryParam("filters[sources][]", "")
-                .SetQueryParam("filters[category_id][0]", request.CategoryId)
-                .SetQueryParam("filters[created_at][0]", request.From.ToString("yyyy-MM-dd"))
-                .SetQueryParam("filters[created_at][1]", request.To.ToString("yyyy-MM-dd"))
-                .SetQueryParam("filters[order]", "all")
-                .WithHeader("Authorization", $"Bearer {token}")
-                .GetAsync();
-
-            var products = await result.GetJsonAsync<List<Product>>();
-
-
-
-            foreach (var product in products)
+            var query = KeyCrmAnalytics.CreateQuery(request, offset, pageSize);
+            KeyCrmAnalytics.Page? page = null;
+            // Cube-style analytics can ask the client to poll while a query is running.
+            for (var attempt = 0; attempt < 8; attempt++)
             {
-                product.SalesCount = int.Parse(product.sales_count.Split(".")[0]);
+                var response = await _crmConfig.AnalyticsBaseUrl.AppendPathSegment("v1/load")
+                    .SetQueryParam("query", JsonSerializer.Serialize(query))
+                    .SetQueryParam("queryType", "multi")
+                    .WithOAuthBearerToken(jwt.GetString()).GetStringAsync();
+                page = KeyCrmAnalytics.ParsePage(response);
+                if (page != null) break;
+                await Task.Delay(250);
             }
-
-            return products;
+            if (page == null)
+                throw new KeyCrmUpstreamException("KeyCRM analytics is still preparing this report. Try again.");
+            products.AddRange(page.Products);
+            if (offset + page.Products.Count >= page.Total) break;
+            if (page.Products.Count == 0)
+                throw new KeyCrmUpstreamException("KeyCRM returned an incomplete report.");
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "error while getting KeyCrm token");
-            throw;
-        }
+        return products;
     }
+
 }
 
 public class Product
 {
     public int Id { get; set; }
     public string Title { get; set; }
-    public double avg_price { get; set; }
-    public double total_price { get; set; }
-    public double total_purchase { get; set; }
-    public double total_margin_amount { get; set; }
+    public decimal avg_price { get; set; }
+    public decimal total_price { get; set; }
+    public decimal total_purchase { get; set; }
+    public decimal total_margin_amount { get; set; }
     public string sales_count { get; set; }
-    public int SalesCount { get; set; }
+    public decimal SalesCount { get; set; }
 }
 
 public class ProductsRequest

@@ -50,8 +50,8 @@ dotnet run --project backend/Flashcards --launch-profile Flashcards
 
 The launch profile sets `Development` and AWS profile `personal`. HTTP port is
 5244; HTTPS is 7281; Swagger is enabled only in development. Configure local
-secrets as described in the runbook. No automated test project or frontend test
-script is currently present. Verify the specific changed flow; avoid sending
+secrets as described in the runbook. Run `dotnet test backend/Flashcards.sln -c Release` for the backend regression
+suite. There is no frontend test script. Verify the specific changed flow; avoid sending
 production report emails as a smoke test.
 
 ## Production shortcuts
@@ -175,6 +175,8 @@ its UI misleadingly keeps zero totals visible. The current KeyCRM Products
 analytics UI uses `https://analytics.keycrm.app/v1/load`, JSON queries, a
 `results[0].data` envelope, dotted field names, and a separate analytics bearer
 value. A new public API key is not a drop-in fix. See the contract comparison in
-`docs/operations.md` before changing the connector. No reporting repair has yet
-been implemented or deployed; establish analytics token acquisition first and
-add visible frontend error handling instead of presenting failed reads as zeros.
+`docs/operations.md` before changing the connector. The connector now gets `analytics_jwt` from `/auth/profile` using the signed-in
+CRM token, queries the new endpoint, reads all pages, and maps decimal values
+back to the helper report model. Frontend errors are visible rather than shown
+as zero sales. Never persist analytics tokens or cache CRM login across users.
+See the repair deployment record in the runbook for live validation status.

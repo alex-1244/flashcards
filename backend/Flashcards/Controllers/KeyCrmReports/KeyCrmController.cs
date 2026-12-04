@@ -46,7 +46,6 @@ public class KeyCrmController : ControllerBase
     }
 
     [HttpGet("partners")]
-    [ResponseCache(VaryByHeader = "User-Agent", Duration = 300)]
     public async Task<ActionResult> GetPartners()
     {
         var token = Request.Headers["Authentication"].FirstOrDefault();

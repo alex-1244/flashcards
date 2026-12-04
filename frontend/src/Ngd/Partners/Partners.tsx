@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import apiConfig from "../../apiConfig";
 import TokenCache from "../TokenCache";
+import { crmErrorMessage } from "../apiError";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import "./Partners.css";
 import moment from "moment";
@@ -9,17 +10,24 @@ import { standardFormat } from "../../helpers/dateFormat";"../../helpers/dateFor
 
 const Partners: React.FC<any> = () => {
   const today = moment().format(standardFormat)
-  
+
   const [ getParams, setParams ] = useSearchParams();
   const [partners, setPartners] = useState<any[]>([]);
   const [dateFrom, setDateFrom] = useState<string>(getParams.get('dateFrom') || today);
   const [dateTo, setDateTo] = useState<string>(getParams.get('dateTo') || today);
   const navigate = useNavigate();
 
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
   useEffect(() => {
     async function loadPartners() {
-      const data = await fetchPartners();
-      setPartners(data);
+      try {
+        const data = await fetchPartners();
+        setPartners(data);
+      } catch (error) {
+        setError(crmErrorMessage(error));
+      } finally { setLoading(false); }
     }
 
     loadPartners();
@@ -61,6 +69,8 @@ const Partners: React.FC<any> = () => {
         <span style={{"margin":"0 15px"}}>|</span>
         <input aria-label="Кінець періоду" value={dateTo} onChange={changeDateTo} type="date" />
       </div>
+      {loading && <p role="status">Завантаження брендів…</p>}
+      {error && <div role="alert">{error} <a href="/ngd/login">Увійти в CRM</a></div>}
       {partners.map((p) => (
         <div className="flashcard" key={p.id} onClick={() => goToPartner(p)}>
           {p.name}
