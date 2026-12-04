@@ -180,3 +180,19 @@ CRM token, queries the new endpoint, reads all pages, and maps decimal values
 back to the helper report model. Frontend errors are visible rather than shown
 as zero sales. Never persist analytics tokens or cache CRM login across users.
 See the repair deployment record in the runbook for live validation status.
+
+### Verified CRM repair deployment
+
+Commit `dda0611` was deployed on 2026-12-04: Lambda ZIP updated successfully,
+and Amplify deployment **30** finished Deployed. The deployed frontend bundle
+was `index-CwK-R3Ks.js`. Browser checks on the actual AWS helper matched KeyCRM
+for two nonzero November brand reports (categories 342 and 244), plus valid empty
+reports. A separate signed-out browser showed the session error and no totals
+table. Re-run those comparisons after future contract changes; never assume an
+HTTP 200 alone proves report correctness. Password login and sending report
+emails were not exercised during these read-only sales checks; the existing
+signed-in CRM session was used. There are no analytics tokens in the repository.
+
+For future local Playwright launches, explicitly enable `chromiumSandbox: true`
+so Chromium does not use Playwright's default `--no-sandbox` flag. Keep browser
+profiles and rollback configuration private and outside the repository.

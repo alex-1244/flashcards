@@ -392,3 +392,36 @@ empty/malformed analytics results, and partner-cache isolation. Local checks
 matched the CRM November report for a real category, and a simulated upstream
 failure displayed an error with no zero-total table. No CRM records or email
 reports were modified/sent. Live deployment/verification follows below.
+
+### Verified CRM repair deployment result
+
+- Source commit `dda0611` pushed to `main` on 2026-12-04.
+- Amplify deployment **30**: **Deployed**, overall 1 minute 47 seconds, build
+  1 minute 33 seconds, deploy 13 seconds. Browser loaded the new
+  `/assets/index-CwK-R3Ks.js` bundle.
+- Lambda code update succeeded on the existing .NET 10 function, preserving
+  runtime/handler/architecture, role, environment, and Function URL.
+- Uploaded ZIP SHA256:
+  `a36516fb7d9626ea5bdde3e542734b5d81c8009a7ac1bd979b9004c536893451`.
+  This matches the code hash shown by AWS. Rollback code/configuration were
+  saved privately under the temporary browser work directory before uploading.
+- Live helper browser reports for categories 342 (044GARDEN) and 244 (ROAR),
+  2026-11-01 through 2026-11-30, matched CRM analytics for quantity, purchase
+  cost, sales, and profit. Nonzero monetary data is intentionally not committed.
+- Two additional categories with zero results matched valid empty CRM responses.
+- Isolated signed-out browser: live API returned 401; deployed UI showed the
+  CRM session-expired alert and rendered **no** zero-total table.
+- Local browser simulation of upstream 502 similarly showed an error and no
+  report table. Four backend regression tests passed and the Node 22 production
+  build passed. No email reports were sent.
+- CloudWatch stream
+  `2026/12/04/[$LATEST]f30f50de7ffc4c3a9d8ea3021acfad76` showed the .NET 10
+  runtime and completed verification invocations; no ERROR, timeout, or runtime
+  exit marker was present in the inspected stream.
+- Live verification used the owner's existing authenticated CRM session. It
+  did not enter credentials into the password login form or validate SMTP.
+
+The reporting outage is repaired. Custom-domain DNS and deep-link HTTP 404
+fallback are pre-existing independent follow-ups; the helper renders correctly
+at the Amplify default domain. Future changes still need separate Lambda and
+Amplify deployment/verification, as documented above.
