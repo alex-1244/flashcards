@@ -303,3 +303,66 @@ REPORT entries for the verification requests. No ERROR, exception, timeout, or
 runtime-exit marker was found in the inspected stream. Observed memory use was
 128–130 MB out of 256 MB. First-request duration was about 4.7 seconds; subsequent
 requests were about 621 ms and 257 ms.
+
+## CRM statistics contract investigation (2026-12-04)
+
+Read-only inspection of the signed-in KeyCRM product analytics page confirmed
+that the helper's upstream contract is obsolete. No CRM records, credentials,
+Lambda settings, or application code were changed in this investigation.
+
+The helper requests `/keycrm/products` for a selected category/date range. Its
+Lambda calls `https://yiyistore.api.keycrm.app/statistics/catalog/products`
+with `filters[category_id][0]`, `filters[created_at][0/1]`, `filters[order]=all`,
+`per_page=100`, and `page=1`. An authenticated direct GET to that legacy upstream
+route returned HTTP 404 with message "The route statistics/catalog/products
+could not be found." Both October and November probes returned the same error.
+The helper's November request returned HTTP 500; the frontend left the initial
+zero totals visible because it has no loading/error state for failed requests.
+Do not interpret those zeros as a valid zero-sales report.
+
+The current CRM interface uses **GET https://analytics.keycrm.app/v1/load**.
+Its query string contains `query=<JSON>` and `queryType=multi`. Observed query
+contract for the Products view:
+
+- `dimensions`: `orders.products_product_id`, `orders.products_product_name`,
+  `orders.products_product_image`.
+- `measures`: `orders.products_quantity`, `orders.products_price_sold_avg`,
+  `orders.products_purchase`, `orders.products_price_sold`,
+  `orders.products_margin_sold`.
+- Filters: product ID > 0, quantity > 0, plus brand/category as
+  `{member: "orders.products_category_id", operator: "equals", values: ["<category-id>"]}`.
+- Date grouping: `timeDimensions` with dimension `orders.ordered_at` and
+  `dateRange: ["YYYY-MM-DD", "YYYY-MM-DD"]`; timezone `Europe/Kiev`.
+- Sorting: `order: {"orders.products_quantity": "desc"}`.
+- Pagination: `limit=100`, `offset=0`, `total=true`; subsequent pages must be read.
+- Response envelope: `{pivotQuery, queryType, results}`; product rows are in
+  `results[0].data` and row count in `results[0].total`.
+- Row keys are dotted measure/dimension names, and observed numeric measures
+  were JSON strings. Do not deserialize this as the old plain `List<Product>`.
+
+Mapping to the helper's existing product model:
+
+| Existing field | New analytics field |
+| --- | --- |
+| `id` | `orders.products_product_id` |
+| `title` | `orders.products_product_name` |
+| `sales_count` / `salesCount` | `orders.products_quantity` |
+| `avg_price` | `orders.products_price_sold_avg` |
+| `total_purchase` | `orders.products_purchase` |
+| `total_price` | `orders.products_price_sold` |
+| `total_margin_amount` | `orders.products_margin_sold` |
+
+The CRM UI confirmed nonzero November sales for the same category used in the
+helper probe. Business data and full responses are intentionally not committed.
+Main CRM requests and analytics requests both used Bearer authentication, but
+with **different bearer values**. The analytics-token acquisition/refresh flow
+was not established; do not simply forward the existing CRM token, insert a
+public API key, or hardcode a token copied from the browser. Existing application
+login uses username/password, not a configured KeyCRM public API key.
+
+A repair needs a verified analytics authentication flow, the new query/envelope
+adapter, complete pagination, invariant numeric parsing, explicit date/timezone
+semantics, and frontend loading/error states. Compare a repaired report with
+CRM for the same dates, category, sources, and grouping before deployment.
+This investigation did not establish the exact date KeyCRM retired the route;
+the reported November cutoff should not be treated as a verified migration date.

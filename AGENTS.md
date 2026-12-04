@@ -166,3 +166,15 @@ permanent recovery storage.
   but live GET checks passed; verify before making any IAM changes.
 - For the full incident timeline, console links, package hash, and deployment
   record, consult `docs/operations.md`.
+
+## CRM reporting outage (2026-12-04)
+
+The legacy `/statistics/catalog/products` upstream route now returns 404 even
+with valid CRM authentication. The helper turns that failure into HTTP 500 and
+its UI misleadingly keeps zero totals visible. The current KeyCRM Products
+analytics UI uses `https://analytics.keycrm.app/v1/load`, JSON queries, a
+`results[0].data` envelope, dotted field names, and a separate analytics bearer
+value. A new public API key is not a drop-in fix. See the contract comparison in
+`docs/operations.md` before changing the connector. No reporting repair has yet
+been implemented or deployed; establish analytics token acquisition first and
+add visible frontend error handling instead of presenting failed reads as zeros.
