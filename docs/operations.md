@@ -1,5 +1,29 @@
 # Hosting and operations
 
+## Verified Amplify frontend publication — 2026-12-21
+
+The owner authorized committing/pushing the Pi hosting and Ukrainian CRM UI
+changes and explicitly allowed the existing Amplify frontend to update too.
+Source commit `dca50da` was pushed to `main`; the public Amplify site then
+changed from `index-CwK-R3Ks.js` to `index-C_QAnIDy.js` (CSS
+`index-D5RWBsoA.css`). The production build keeps the existing Lambda URL;
+only Pi image builds set `VITE_API_BASE_URL=/api`. No Lambda code deployment
+was performed. AWS console access was signed out, so the current build-setting
+flag, console job ID and control-plane job status were not inspected; successful
+frontend publication was verified on the public site after the source push.
+
+Validation: Node 22 TypeScript/Vite production build passed. Existing Lambda
+`/frontpage` returned HTTP 200 with six decks; the known deck API returned HTTP
+200 with 16 cards. A fresh sandboxed Chromium browser rendered the six-link deck
+index, loaded the deep-linked deck and exercised NEXT, then rendered the new
+Ukrainian CRM login with its labeled inputs and light theme. No JavaScript page
+errors occurred. No CRM login credentials or report emails were submitted in
+these AWS smoke tests.
+
+The existing Amplify SPA fallback still returns HTTP 404 for deck and CRM deep
+links while rendering the correct application. Root returns 200. This predates
+the UI deployment and remains a separate rewrite follow-up documented below.
+
 ## Additional Pi deployment — 2026-12-12
 
 ### Compact CRM layout — 2026-12-12
