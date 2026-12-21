@@ -1,5 +1,95 @@
 # Hosting and operations
 
+## Additional Pi deployment — 2026-12-12
+
+### Compact CRM layout — 2026-12-12
+
+Frontend `20261212-ui2` reduces the header, page/filter/card padding and brand
+card height. The brand list now has only a small “Бренди” title; the eyebrow
+and explanatory paragraph were removed. Desktop first-card position moved from
+approximately 627px to 439px in the same 1440px viewport. Desktop/mobile visual
+checks and the Node 22 ARM64 production build passed. Search/date behavior is
+unchanged. Backend remains `20261212-3`. Only frontend was reconciled in the
+existing stack. Rollback frontend to `20261212-ui1`; private pre-change stack
+file: `/opt/attools/backups/crm-ui-20261212/docker-compose.before-compact.yml`.
+
+### CRM interface update — 2026-12-12
+
+Frontend release `localhost:5000/crm-helper-frontend:20261212-ui1` replaces
+`20261212-2`; backend remains `20261212-3`. Build digest:
+`sha256:a51435bc6721a031ad4a34b927f622224f2094499c231bc5a53380a1aab68713`.
+The new light layout is scoped to CRM routes. Login now has Ukrainian labels,
+a KeyCRM credentials hint, and Enter-to-submit support. Brand cards use an
+adaptive grid with case-insensitive name search and empty/loading/error states.
+Dates/search persist across report navigation. Both brand and report screens
+use Kyiv-time defaults: days 1–5 show the full previous month; from day 6 onward,
+the current month through today. Analytics already uses inclusive date ranges,
+so the selected end date is sent as-is, not incremented to tomorrow.
+
+Validated: Node 22 ARM64 production image build; eight date-boundary cases
+(1st/5th/6th, month/year transitions, leap February, Kyiv midnight); isolated
+Chromium desktop/mobile interactions using synthetic data, including search,
+presets, report query dates, filter preservation and invalid-date prevention.
+Native Pi checks confirm the new bundle, API health and signed-out CRM 401;
+anonymous public requests still redirect to Cloudflare Access. No live report
+email was sent.
+
+Deployment changed only the frontend image in the existing Portainer stack's
+Compose file and reconciled only `frontend` over SSH using project `crm-helper`.
+Portainer database, backend, DNS and Access policies were not changed. The
+pre-change Compose file is privately saved on the Pi at
+`/opt/attools/backups/crm-ui-20261212/docker-compose.before.yml`. Rollback: restore
+frontend tag `20261212-2` in the stack and redeploy only frontend; preserve the
+current backend and any subsequent configuration changes. Build source snapshot:
+`/home/alext/attools-builds/crm-helper-ui-20261212`.
+
+The existing app is also deployed as Portainer standalone stack `crm-helper`
+(environment `local`, endpoint 3, stack 5) on ARM64 Pi `rp1-1`, Tailscale
+`100.86.183.86`. AWS hosting was not changed or redeployed. See
+[`deploy/pi/README.md`](../deploy/pi/README.md) for reproducible configuration,
+updates, verification and rollback.
+
+- Hostname: `https://crm.attools.pp.ua`; root redirects to `/ngd/login`.
+- Images: `localhost:5000/crm-helper-frontend:20261212-2` and
+  `localhost:5000/crm-helper-backend:20261212-3`, built on the Pi with Node 22
+  and .NET 10. Portainer stores the deployed Compose file at
+  `/data/compose/5/docker-compose.yml` inside its data volume; initial image
+  tags are resolved literals from the repository's parameterized template.
+- Frontend nginx serves the SPA and proxies `/api/` to backend port 8080.
+  Backend config runs Production, as non-root UID/GID 1654.
+- Both containers restart unless stopped and publish no host ports. Backend
+  uses the stack network; frontend also joins external `attools-tunnel` with
+  alias `crm-helper-frontend`. The existing connector was attached to that
+  network without disconnecting `car-tracker_default`.
+- Existing `rp1-tools` tunnel now includes CRM ingress to
+  `http://crm-helper-frontend:80`. A proxied CRM CNAME was added. Existing family
+  Access wildcard coverage was verified before routing, including anonymous API
+  redirects to the Access team domain. No Access policy was changed.
+- Private `/opt/attools/crm-helper/secrets/appsettings.Production.json` is
+  initially `{}`. Each user supplies their own CRM login. SMTP is intentionally
+  pending by user choice; report email delivery is not ready. JsonBin secrets
+  were not installed because this deployment is for the CRM helper.
+- Pre-change connector config is saved privately at
+  `/opt/attools/backups/crm-helper-20261212/cloudflared-before.yml` on the Pi.
+  Source snapshot used for the build is under
+  `/home/alext/attools-builds/crm-helper-20261212`.
+- Verified: both native ARM64 image builds; Node production build; all four
+  .NET regression tests; frontend health; backend health through nginx; SPA
+  deep links; relative login redirect; missing CRM session returns 401; frontend
+  healthy; connector reconnected. Existing dependency advisory warnings remain.
+  Authorized browser loaded the CRM login through existing Google SSO and
+  returned backend health JSON through the public hostname. The owner then
+  successfully logged into the CRM helper; its partner list rendered. Live
+  sales totals, downloads and SMTP have not been verified in this deployment.
+  Earlier failed login attempts returned upstream HTTP 400; temporary response
+  classification diagnostics were removed. Final logging records only status
+  and exception types, never credentials or response bodies.
+
+Infrastructure inventory lives in the separate private `attools-infra`
+repository. Do not push this app's `main` merely to record the Pi deployment:
+Amplify auto-build behavior still applies. Local source changes are not an AWS
+deployment.
+
 Observed on **2026-12-02** through the signed-in AWS console, source inspection,
 and browser checks. Status observations are historical; recheck before acting.
 No deployments, IAM changes, or DNS changes were made during this investigation.

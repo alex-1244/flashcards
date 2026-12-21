@@ -52,7 +52,9 @@ public class KeyCrmConnector
         }
         catch (Exception ex)
         {
-            _logger.LogWarning("KeyCRM request failed ({Type})", ex.GetType().Name);
+            _logger.LogWarning("KeyCRM login failed ({Type}, HTTP {Status}, cause {Cause})",
+                ex.GetType().Name, (ex as FlurlHttpException)?.StatusCode,
+                ex.InnerException?.GetType().Name ?? "none");
             throw;
         }
     }

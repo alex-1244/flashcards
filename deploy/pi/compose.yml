@@ -1,0 +1,34 @@
+services:
+  backend:
+    image: localhost:5000/crm-helper-backend:${IMAGE_TAG:?Set IMAGE_TAG}
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+      AWS_REGION: eu-west-1
+    volumes:
+      - /opt/attools/crm-helper/secrets/appsettings.Production.json:/app/appsettings.Production.json:ro
+    networks:
+      - internal
+
+  frontend:
+    image: localhost:5000/crm-helper-frontend:${IMAGE_TAG:?Set IMAGE_TAG}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      internal:
+      tunnel:
+        aliases:
+          - crm-helper-frontend
+
+networks:
+  internal:
+  tunnel:
+    external: true
+    name: attools-tunnel

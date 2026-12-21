@@ -9,6 +9,14 @@ is an ASP.NET application hosted as an AWS Lambda ZIP deployment.
 Repository: https://github.com/alex-1244/flashcards (production branch: `main`).
 Local checkout: `/home/alext/Projects/flashcards`.
 
+An additional ARM64 Pi/Portainer deployment for the CRM helper is defined under
+`deploy/pi/`; see its README for build, private configuration, verification and
+rollback. Its intended hostname is `crm.attools.pp.ua`, behind the existing
+family Cloudflare Access policy. Pi builds use `VITE_API_BASE_URL=/api` and a
+same-origin reverse proxy; AWS hosting retains its existing API default. Source
+pushes do not deploy the Pi. Infrastructure inventory belongs in the separate
+private `attools-infra` repository. Never copy Pi secrets into this repository.
+
 Start with this file before investigating production. Keep it and the operations
 runbook current when hosting, routes, or deployment procedures change.
 See [docs/operations.md](docs/operations.md) for infrastructure, deployment,
@@ -20,6 +28,11 @@ verification, and the December 2026 investigation findings.
 - `frontend/src/apiConfig.tsx`: development and production API addresses.
 - `frontend/src/Frontpage/`: deck index; `App.tsx`, `Deck/`, `Flashcard/`: deck UI.
 - `frontend/src/Ngd/`: CRM login, token storage, partners, product reports.
+- `frontend/src/Ngd/CrmLayout.tsx`, `Crm.css`: Ukrainian, light CRM layout,
+  scoped independently of the flashcard UI. `reportPeriod.ts` selects Kyiv-time
+  report defaults: days 1–5 use the full previous month, otherwise month-to-date.
+  `ReportPeriodFields.tsx` labels the end date as inclusive; do not add tomorrow
+  to the analytics date range. Brand search/date filters persist in URL params.
 - `backend/Flashcards/Program.cs`: HTTP API Lambda integration, CORS, services.
 - `backend/Flashcards/Controllers/Frontpage/`: JsonBin-backed flashcards.
 - `backend/Flashcards/Controllers/KeyCrmReports/`: CRM API and report generation.

@@ -8,6 +8,7 @@ import FlashcardDeck from "./Deck/FlashcardDeck";
 import Login from "./Ngd/Login/Login";
 import Partners from "./Ngd/Partners/Partners";
 import PartnerDetails from "./Ngd/Partners/PartnerDetails";
+import CrmLayout from "./Ngd/CrmLayout";
 
 const router = createBrowserRouter([
   {
@@ -15,16 +16,13 @@ const router = createBrowserRouter([
     element: <Frontpage />,
   },
   {
-    path: "/ngd/login",
-    element: <Login />,
-  },
-  {
-    path: "/ngd/partners",
-    element: <Partners />,
-  },
-  {
-    path: "/ngd/partners/:id",
-    element: <PartnerDetails />,
+    path: "/ngd",
+    element: <CrmLayout />,
+    children: [
+      { path: "login", element: <Login /> },
+      { path: "partners", element: <Partners /> },
+      { path: "partners/:id", element: <PartnerDetails /> },
+    ],
   },
   {
     path: "/:binId",

@@ -3,14 +3,15 @@ import apiConfig from "../../apiConfig";
 import axios from "axios";
 import TokenCache from "../TokenCache";
 import { crmErrorMessage } from "../apiError";
-import { redirect, useParams, useSearchParams } from "react-router-dom";
-import "./Partners.css";
-import moment from "moment";
-import { toBackendFormat, standardFormat } from "../../helpers/dateFormat";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import ReportPeriodFields from "../ReportPeriodFields";
+import { getReportPeriods } from "../reportPeriod";
+import { toBackendFormat } from "../../helpers/dateFormat";
 
 const PartnerDetails: React.FC<any> = () => {
   const { id } = useParams();
   const [ getParams, setParams ] = useSearchParams();
+  const defaultPeriod = getReportPeriods().default;
   const [sales, setSales] = useState<any[]>([]);
   const [partnerName, setPartnerName] = useState<string>("");
   const [total, setTotal] = useState<any>({
@@ -20,8 +21,8 @@ const PartnerDetails: React.FC<any> = () => {
     amount: 0,
   });
   const [buttonDisabled, setButtonDisabled] = useState<boolean>(false);
-  const [dateFrom, setDateFrom] = useState<string>(getParams.get("dateFrom") || moment().format(standardFormat));
-  const [dateTo, setDateTo] = useState<string>(getParams.get("dateTo") || moment().format(standardFormat));
+  const [dateFrom, setDateFrom] = useState<string>(getParams.get("dateFrom") ?? defaultPeriod.from);
+  const [dateTo, setDateTo] = useState<string>(getParams.get("dateTo") ?? defaultPeriod.to);
   const [partnerEmail, setPartnerEmail] = useState<string>(
     TokenCache.getEmail(+id!) ?? ""
   );
@@ -143,46 +144,38 @@ const PartnerDetails: React.FC<any> = () => {
     });;
   };
 
-  const changeDateFrom = async (e: any) => {
-    const date = moment(e.target.value).format(standardFormat);
-    setDateFrom(date);
-    getParams.set("dateFrom", date);
-    setParams(getParams);
-
+  const changePeriod = (from: string, to: string) => {
+    setDateFrom(from);
+    setDateTo(to);
+    const next = new URLSearchParams(getParams);
+    next.set("dateFrom", from);
+    next.set("dateTo", to);
+    setParams(next, { replace: true });
   };
-
-  const changeDateTo = async (e: any) => {
-    const date = moment(e.target.value).format(standardFormat);
-    setDateTo(date);
-    getParams.set("dateTo", date);
-    setParams(getParams);
-
-  };
+  const backParams = new URLSearchParams({ dateFrom, dateTo });
+  if (getParams.get("q")) backParams.set("q", getParams.get("q")!);
 
   return (
-    <>
-      <div>{partnerName}</div>
-      <div>
-        <input aria-label="Початок періоду" value={dateFrom} onChange={changeDateFrom} type="date" />
-        <span style={{"margin":"0 15px"}}>|</span>
-        <input aria-label="Кінець періоду" value={dateTo} onChange={changeDateTo} type="date" />
-      </div>
-      <br/>
-      {loading && <p role="status">Завантаження звіту…</p>}
-      {error && <div role="alert">
+    <section className="crm-report">
+      <Link className="crm-back-link" to={`/ngd/partners?${backParams}`}>← До списку брендів</Link>
+      <p className="crm-eyebrow">Звіт про продажі</p>
+      <h1>{partnerName || "Звіт за брендом"}</h1>
+      <ReportPeriodFields from={dateFrom} to={dateTo} onChange={changePeriod} />
+      {loading && <p className="crm-state" role="status">Завантаження звіту…</p>}
+      {error && <div className="crm-alert" role="alert">
         <p>{error}</p>
         <button onClick={() => setReload(value => value + 1)}>Спробувати ще раз</button>
         <a href="/ngd/login">Увійти в CRM</a>
       </div>}
       {!loading && !error && <div>
         {sales.length === 0 && <p>За вибраний період продажів немає.</p>}
-        <table className="sales-table">
+        <div className="crm-table-scroll"><table className="sales-table">
           <thead>
             <tr>
               <th>Назва товару</th>
               <th>Середня ціна</th>
               <th>Сума закупівлі</th>
-              <th>Суума продажів</th>
+              <th>Сума продажів</th>
               <th>Прибуток</th>
               <th>Кількість товарів</th>
             </tr>
@@ -208,25 +201,26 @@ const PartnerDetails: React.FC<any> = () => {
               <td>{total.amount}</td>
             </tr>
           </tbody>
-        </table>
+        </table></div>
         <div className="send-report-block">
-          <input
-            type="text"
-            placeholder="Імейл бренда"
+          <label htmlFor="report-email">Електронна пошта бренду<input
+            id="report-email"
+            type="email"
+            placeholder="brand@example.com"
             ref={email}
             value={partnerEmail}
             onChange={(e) => setPartnerEmail(e.target.value)}
-          ></input>
+          /></label>
           <br />
           <button onClick={sendEmail} disabled={buttonDisabled}>
-            Відправити звіт
+            Надіслати звіт
           </button>
           <button onClick={downloadReport}>
-            Скачати звіт
+            Завантажити CSV
           </button>
         </div>
       </div>}
-    </>
+    </section>
   );
 };
 
